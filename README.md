@@ -2,6 +2,8 @@
 
 This project implements a Multi-Agent Reinforcement Learning environment using **Pygame** and **PyTorch (Deep Q-Learning)**. It features an **Asymmetric Adversarial** gameplay mechanism where two independently-trained agents compete on the same board with completely different objectives and reward functions.
 
+![Hunter vs. Gatherer gameplay](docs/demo.gif)
+
 ## Game Mechanics
 
 Each session runs for a fixed number of environment steps (default: 30,000, set with `--steps`). Using a step budget instead of wall-clock time makes runs reproducible across machines. Agents respawn immediately upon death while keeping their accumulated score until the session ends.
@@ -119,3 +121,7 @@ docker-compose up --build
 ```
 
 This builds a slim image with the CPU-only build of PyTorch and runs `python app.py --no-render`, which continues training headlessly at full speed. The compose file mounts `./App` into the container, so checkpoints saved during the run persist back to your local `App/` folder.
+
+## License
+
+[MIT](LICENSE)
