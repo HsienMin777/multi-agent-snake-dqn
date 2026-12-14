@@ -12,3 +12,5 @@ Thumbs.db
 
 # Only the checkpoints in App/ are tracked; ignore stray ones elsewhere
 /*.pth
+.pytest_cache/
+runs/

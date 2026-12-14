@@ -42,10 +42,28 @@ class ReplayBuffer:
         return len(self.buffer)
 
 
+def compute_td_targets(policy_net, target_net, rewards, next_states, dones, gamma=GAMMA, double=False):
+    """TD target: r + gamma * Q_target(s', a*) for non-terminal transitions.
+
+    Standard DQN picks a* = argmax_a Q_target(s', a), which over-estimates Q-values because the same
+    noisy network both selects and evaluates the action. Double DQN (van Hasselt et al., 2016) selects
+    a* with the online policy net and evaluates it with the target net.
+    """
+    with torch.no_grad():
+        next_q_target = target_net(next_states)
+        if double:
+            best_actions = policy_net(next_states).argmax(dim=1, keepdim=True)
+            next_q = next_q_target.gather(1, best_actions)
+        else:
+            next_q = next_q_target.max(dim=1, keepdim=True)[0]
+        return rewards + (1 - dones) * gamma * next_q
+
+
 class Agent:
     """一條蛇對應一個 Agent：各自擁有 policy net、target net、optimizer 與 replay buffer。"""
 
-    def __init__(self, input_dim=STATE_DIM):
+    def __init__(self, input_dim=STATE_DIM, double=False):
+        self.double = double
         self.policy_net = DQNNet(input_dim).to(DEVICE)
         self.target_net = DQNNet(input_dim).to(DEVICE)
         self.sync_target()
@@ -65,8 +83,9 @@ class Agent:
         self.target_net.load_state_dict(self.policy_net.state_dict())
 
     def optimize(self):
+        """One gradient step on a replay batch. Returns the loss (None if the buffer is too small)."""
         if len(self.memory) < BATCH_SIZE:
-            return
+            return None
 
         batch = self.memory.sample(BATCH_SIZE)
 
@@ -79,10 +98,9 @@ class Agent:
         # Q(s, a)
         q_values = self.policy_net(state_batch).gather(1, action_batch)
 
-        # Target Q = r + gamma * max_a' Q_target(s', a')，終止狀態不 bootstrap
-        with torch.no_grad():
-            next_q_values = self.target_net(next_state_batch).max(1)[0].unsqueeze(1)
-            expected_q_values = reward_batch + (1 - done_batch) * GAMMA * next_q_values
+        # Target Q（終止狀態不 bootstrap）；double=True 時使用 Double DQN 的目標值
+        expected_q_values = compute_td_targets(self.policy_net, self.target_net, reward_batch,
+                                               next_state_batch, done_batch, double=self.double)
 
         loss = F.mse_loss(q_values, expected_q_values)
 
@@ -90,6 +108,7 @@ class Agent:
         loss.backward()
         nn.utils.clip_grad_norm_(self.policy_net.parameters(), 1.0)  # 避免梯度爆炸
         self.optimizer.step()
+        return loss.item()
 
     def save(self, path):
         torch.save(self.policy_net.state_dict(), path)

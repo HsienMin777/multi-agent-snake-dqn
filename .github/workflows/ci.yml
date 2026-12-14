@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      PYGAME_HIDE_SUPPORT_PROMPT: "1"
+      SDL_VIDEODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # CPU 版 torch，避免下載 CUDA 版本
+      - run: pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt pytest matplotlib
+      - run: pytest -q
+      # 煙霧測試：無畫面模式跑一小段訓練，確認整條流程可執行
+      - run: cd App && python app.py --no-render --fresh --double --steps 1200 --log ../runs/ci.csv
+      - run: cd App && python metrics.py ../runs/ci.csv -o ../runs/ci.png

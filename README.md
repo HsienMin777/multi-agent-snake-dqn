@@ -1,5 +1,7 @@
 # Multi-Agent Snake DQN: Hunter vs. Gatherer
 
+![CI](https://github.com/HsienMin777/multi-agent-snake-dqn/actions/workflows/ci.yml/badge.svg)
+
 This project implements a Multi-Agent Reinforcement Learning environment using **Pygame** and **PyTorch (Deep Q-Learning)**. It features an **Asymmetric Adversarial** gameplay mechanism where two independently-trained agents compete on the same board with completely different objectives and reward functions.
 
 ![Hunter vs. Gatherer gameplay](docs/demo.gif)
@@ -65,10 +67,16 @@ hungry_snake/
 ├── App/
 │   ├── app.py              # Entry point: CLI, training / evaluation loop
 │   ├── env.py              # Two-snake game environment, rewards, state encoding
-│   ├── agent.py            # DQN network, replay buffer, agent
+│   ├── agent.py            # DQN / Double DQN network, replay buffer, agent
+│   ├── metrics.py          # Rolling stats, CSV logger, learning-curve plots
 │   ├── config.py           # Hyperparameters and constants
 │   ├── agent1_dqn.pth      # Saved weights for Snake 1 (Gatherer)
 │   └── agent2_dqn.pth      # Saved weights for Snake 2 (Hunter)
+├── tests/
+│   ├── test_env.py         # Unit tests for every reward rule and the state encoding
+│   └── test_training.py    # TD targets, metrics logging, benchmark, CLI
+├── docs/learning_curves.png
+├── .github/workflows/ci.yml # CI: unit tests + headless training smoke test
 ├── requirements.txt
 ├── Dockerfile
 └── docker-compose.yml
@@ -104,6 +112,10 @@ python App/app.py --no-render --steps 100000   # headless, full-speed training
 | `--no-render` | off | No window; runs as fast as possible |
 | `--fps` | 100 | Frame-rate cap when rendering |
 | `--seed` | 42 | Seed for `random`, NumPy and PyTorch |
+| `--double` | off | Use Double DQN targets (online net picks the action, target net scores it) |
+| `--log CSV` | `runs/<timestamp>.csv` | Write per-1k-step metrics (food, blocks, deaths, reward, TD loss) |
+| `--benchmark STEPS` | off | Evaluate the saved weights for `STEPS` steps and print per-1k statistics |
+| `--plot CSV...` | off | Plot one or more metric CSVs to `--plot-out` (default `docs/learning_curves.png`) |
 
 * The included checkpoints were trained from scratch on CPU (about 20 minutes) with:
 
@@ -121,6 +133,48 @@ docker-compose up --build
 ```
 
 This builds a slim image with the CPU-only build of PyTorch and runs `python app.py --no-render`, which continues training headlessly at full speed. The compose file mounts `./App` into the container, so checkpoints saved during the run persist back to your local `App/` folder.
+
+## Experiments
+
+### Trained agents vs. random policy
+
+`python App/app.py --benchmark 20000 --eval-eps 0.05` on the included checkpoints, compared with a uniformly random policy (`--eval-eps 1.0`), averaged over 20,000 steps:
+
+| Per 1,000 steps | Trained (ε = 0.05) | Random |
+| :--- | ---: | ---: |
+| Food eaten by Gatherer | **7.1** | 0.4 |
+| Blocks scored by Hunter | **14.8** | 1.3 |
+| Gatherer deaths | 20.7 | 10.4 |
+| Hunter deaths | 18.0 | 9.6 |
+
+The trained agents score far more than chance. They also die more often, because the Hunter actively hunts the Gatherer and every successful block ends a Gatherer life.
+
+### DQN vs. Double DQN
+
+Both variants were trained from scratch for 30,000 steps with the same seed. Note that `--fresh` training saves over `App/*.pth`, so back up the included checkpoints first:
+
+```bash
+python App/app.py --fresh --no-render --steps 30000 --log runs/dqn.csv
+python App/app.py --fresh --no-render --steps 30000 --double --log runs/ddqn.csv
+python App/app.py --plot runs/dqn.csv runs/ddqn.csv
+```
+
+![Learning curves](docs/learning_curves.png)
+
+* Both variants reach roughly 45 to 50 food per 1k steps by the end of the run. Plain DQN starts improving earlier; Double DQN catches up after about 25k steps.
+* Double DQN's TD loss grows much more slowly (about 150 vs. 230 at 30k steps). This fits its purpose: it reduces the overestimation of Q-values that comes from using the same network to both select and evaluate the next action.
+* This is a single seed, short-horizon comparison, so it is evidence of behaviour, not a statistically significant result.
+
+## Testing
+
+The reward table above is enforced by unit tests: each test places both snakes in a hand-crafted position, takes one step, and checks rewards, scores and snake lengths (food, wall deaths, blocking, both head-on cases, simultaneous deaths, respawn).
+
+```bash
+pip install pytest
+pytest -q
+```
+
+GitHub Actions runs the tests on every push, followed by a short headless training run (`--no-render --fresh --double --steps 1200 --log ...`) and a plot of its metrics, as an end-to-end smoke test.
 
 ## License
 
